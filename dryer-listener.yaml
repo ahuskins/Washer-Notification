@@ -1,0 +1,707 @@
+# Dryer Listener — M5Stack Atom Echo
+#
+# Listens with the Atom Echo's microphone for the LG dryer's end-of-cycle
+# song and sends a push notification to Adam's iPhone through Home Assistant.
+#
+# How it hears the song: the dryer plays its tune on a piezo buzzer, so every
+# note is an almost pure tone. Tumbling and fan noise spread across many
+# frequencies. Every 32 ms the firmware takes a 1024-point FFT, checks whether
+# one frequency stands out ("tonality"), turns clean tones into musical notes,
+# and compares the steps between notes with the LG end-of-cycle song (measured
+# from a recording of the dryer). About 5 seconds of the song is enough. A fan
+# whine, beeps or other tunes do not follow its steps, so they do not count.
+#
+# All the thresholds are number entities in Home Assistant, so you can tune it
+# without reflashing. See README.md.
+#
+# Built against ESPHome 2026.11.3.
+
+substitutions:
+  name: dryer-listener
+  friendly_name: Dryer Listener
+  notify_action: notify.mobile_app_adams_iphone_17
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.11.0
+  name_add_mac_suffix: false
+  project:
+    name: adam.dryer-listener
+    version: "1.0.0"
+  on_boot:
+    priority: -100
+    then:
+      - microphone.capture: echo_mic
+      - light.turn_on:
+          id: status_led
+          red: 0%
+          green: 0%
+          blue: 100%
+          brightness: 40%
+      - delay: 1s
+      - light.turn_off: status_led
+
+esp32:
+  board: m5stack-atom
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  logs:
+    sensor: INFO
+    text_sensor: INFO
+    number: INFO
+
+api:
+  encryption:
+    key: !secret dryer_listener_api_key
+
+# Updates over Wi-Fi are encrypted with the same key as the API.
+ota:
+  - platform: esphome
+    encryption:
+
+# No Wi-Fi network is written here on purpose. The first time, give the Atom
+# your Wi-Fi from the ESPHome web flasher (Improv over USB), or join its
+# "Dryer Listener" hotspot and pick your network. It remembers it after that,
+# including across later over-the-air updates.
+wifi:
+  ap:
+    ssid: "Dryer Listener"
+
+captive_portal:
+
+improv_serial:
+
+# ---------------------------------------------------------------- hardware --
+
+i2s_audio:
+  - id: i2s_bus
+    i2s_lrclk_pin: GPIO33
+    i2s_bclk_pin: GPIO19
+
+microphone:
+  - platform: i2s_audio
+    id: echo_mic
+    i2s_audio_id: i2s_bus
+    i2s_din_pin: GPIO23
+    adc_type: external
+    pdm: true
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    correct_dc_offset: true
+    # Runs on the microphone's own task (4 KB stack), so it only copies the
+    # samples into a ring buffer. The analysis runs in the main loop below.
+    on_data:
+      - lambda: |-
+          constexpr uint32_t RB = 8192;  // must match ring_buf size
+          const size_t n = x.size() / 2;
+          const uint8_t *b = x.data();
+          uint32_t head = id(ring_head);
+          const uint32_t tail = __atomic_load_n(&id(ring_tail), __ATOMIC_ACQUIRE);
+          for (size_t i = 0; i < n; i++) {
+            if (head - tail >= RB) {  // main loop fell behind: drop the rest
+              id(ring_drops) += n - i;
+              break;
+            }
+            id(ring_buf)[head & (RB - 1)] = (int16_t) (b[2 * i] | (b[2 * i + 1] << 8));
+            head++;
+          }
+          __atomic_store_n(&id(ring_head), head, __ATOMIC_RELEASE);
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: Status LED
+    pin: GPIO27
+    num_leds: 1
+    chipset: SK6812
+    channel_colors: GRB
+    default_transition_length: 0s
+    entity_category: config
+
+binary_sensor:
+  # Front button: press to send a test notification.
+  - platform: gpio
+    id: front_button
+    name: Button
+    entity_category: diagnostic
+    pin:
+      number: GPIO39
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+    on_click:
+      - script.execute: send_test
+
+  # On for 30 seconds each time the song is heard.
+  - platform: template
+    id: song_detected
+    name: Dryer song detected
+    device_class: sound
+
+# ------------------------------------------------------------- shared state --
+
+globals:
+  - id: ring_buf
+    type: int16_t[8192]
+  - id: ring_head
+    type: uint32_t
+    initial_value: "0"
+  - id: ring_tail
+    type: uint32_t
+    initial_value: "0"
+  - id: ring_drops
+    type: uint32_t
+    initial_value: "0"
+
+# ------------------------------------------------------ settings you can tune --
+
+number:
+  # Used when "Only the LG song" is on.
+  - platform: template
+    id: min_match
+    name: Song match needed
+    icon: mdi:music-box-outline
+    entity_category: config
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 26
+    min_value: 4
+    max_value: 48
+    step: 1
+
+  # The next two are used when "Only the LG song" is off: any melody counts.
+  - platform: template
+    id: min_notes
+    name: Notes needed
+    icon: mdi:music-note-plus
+    entity_category: config
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 8
+    min_value: 3
+    max_value: 40
+    step: 1
+
+  - platform: template
+    id: min_distinct
+    name: Different pitches needed
+    icon: mdi:music
+    entity_category: config
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 4
+    min_value: 2
+    max_value: 12
+    step: 1
+
+  - platform: template
+    id: window_s
+    name: Song window
+    icon: mdi:timer-outline
+    entity_category: config
+    mode: box
+    unit_of_measurement: s
+    optimistic: true
+    restore_value: true
+    initial_value: 12
+    min_value: 2
+    max_value: 30
+    step: 1
+
+  - platform: template
+    id: min_tonality
+    name: Tonality needed
+    icon: mdi:sine-wave
+    entity_category: config
+    mode: box
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 55
+    min_value: 10
+    max_value: 95
+    step: 1
+
+  - platform: template
+    id: min_level
+    name: Loudness needed
+    icon: mdi:volume-medium
+    entity_category: config
+    mode: box
+    unit_of_measurement: dBFS
+    optimistic: true
+    restore_value: true
+    initial_value: -65
+    min_value: -100
+    max_value: -10
+    step: 1
+
+  - platform: template
+    id: min_freq
+    name: Lowest note frequency
+    icon: mdi:arrow-collapse-down
+    entity_category: config
+    mode: box
+    unit_of_measurement: Hz
+    optimistic: true
+    restore_value: true
+    initial_value: 600
+    min_value: 100
+    max_value: 7000
+    step: 10
+
+  - platform: template
+    id: max_freq
+    name: Highest note frequency
+    icon: mdi:arrow-collapse-up
+    entity_category: config
+    mode: box
+    unit_of_measurement: Hz
+    optimistic: true
+    restore_value: true
+    initial_value: 5000
+    min_value: 200
+    max_value: 7900
+    step: 10
+
+  - platform: template
+    id: cooldown_min
+    name: Quiet time after a song
+    icon: mdi:bell-sleep
+    entity_category: config
+    mode: box
+    unit_of_measurement: min
+    optimistic: true
+    restore_value: true
+    initial_value: 3
+    min_value: 0
+    max_value: 60
+    step: 1
+
+switch:
+  - platform: template
+    id: notify_enabled
+    name: Phone notifications
+    icon: mdi:cellphone-message
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+  - platform: template
+    id: match_lg
+    name: Only the LG song
+    icon: mdi:music-box
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+  - platform: template
+    id: note_flash
+    name: Flash LED on each note
+    icon: mdi:led-on
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+button:
+  - platform: template
+    name: Send test notification
+    icon: mdi:bell-ring
+    on_press:
+      - script.execute: send_test
+
+  - platform: template
+    name: Pretend the song played
+    icon: mdi:play-circle-outline
+    entity_category: diagnostic
+    on_press:
+      - script.execute: song_heard
+
+  - platform: restart
+    name: Restart
+    entity_category: diagnostic
+
+# ------------------------------------------------- what you see while tuning --
+
+sensor:
+  - platform: template
+    id: s_level
+    name: Sound level
+    icon: mdi:waveform
+    unit_of_measurement: dBFS
+    accuracy_decimals: 0
+    state_class: measurement
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: s_tonality
+    name: Tonality
+    icon: mdi:sine-wave
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    state_class: measurement
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: s_note_hz
+    name: Last note frequency
+    icon: mdi:music-note
+    unit_of_measurement: Hz
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: s_match
+    name: Song match
+    icon: mdi:music-box-outline
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: s_notes
+    name: Notes in window
+    icon: mdi:music-note-eighth
+    accuracy_decimals: 0
+    state_class: measurement
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: wifi_signal
+    name: Wi-Fi signal
+    update_interval: 60s
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    id: t_notes
+    name: Recent notes
+    icon: mdi:music-clef-treble
+    entity_category: diagnostic
+    update_interval: never
+
+# --------------------------------------------------------------- what it does --
+
+script:
+  - id: song_heard
+    mode: restart
+    then:
+      - logger.log:
+          level: INFO
+          tag: dryer
+          format: "Dryer song heard"
+      - binary_sensor.template.publish:
+          id: song_detected
+          state: ON
+      - if:
+          condition:
+            switch.is_on: notify_enabled
+          then:
+            - homeassistant.action:
+                action: ${notify_action}
+                data:
+                  title: Dryer is done
+                  message: The dryer just played its end-of-cycle song. Clothes are ready.
+      - repeat:
+          count: 5
+          then:
+            - light.turn_on:
+                id: status_led
+                red: 0%
+                green: 100%
+                blue: 0%
+                brightness: 100%
+            - delay: 300ms
+            - light.turn_off: status_led
+            - delay: 300ms
+      - delay: 27s
+      - binary_sensor.template.publish:
+          id: song_detected
+          state: OFF
+
+  - id: send_test
+    mode: single
+    then:
+      - homeassistant.action:
+          action: ${notify_action}
+          data:
+            title: Dryer Listener
+            message: Test notification from the Atom Echo in the laundry room.
+      - light.turn_on:
+          id: status_led
+          red: 100%
+          green: 50%
+          blue: 0%
+          brightness: 60%
+      - delay: 1s
+      - light.turn_off: status_led
+
+  - id: flash_note
+    mode: restart
+    then:
+      - light.turn_on:
+          id: status_led
+          red: 0%
+          green: 0%
+          blue: 100%
+          brightness: 25%
+      - delay: 80ms
+      - light.turn_off: status_led
+
+interval:
+  - interval: 16ms
+    then:
+      - lambda: |-
+          // ---- constants ----
+          constexpr uint32_t RB = 8192;  // ring buffer size (power of two)
+          constexpr int N = 1024;        // FFT size: 64 ms, 15.6 Hz per bin
+          constexpr int HOP = 512;       // a new analysis every 32 ms
+          constexpr float FS = 16000.0f;
+          constexpr int MAX_ONSETS = 64;
+          constexpr int MIN_NOTE_FRAMES = 2;  // a tone must last ~64 ms to count
+          constexpr int GAP_FRAMES = 2;       // ~64 ms of no tone ends a note
+
+          // ---- state kept between runs ----
+          static bool ready = false;
+          static float win[N];
+          static float cos_t[N / 2], sin_t[N / 2];
+          static uint16_t bitrev[N];
+          static float frame[N];
+          static float re[N], im[N];
+          static int have = 0;  // samples in frame so far, until it fills once
+
+          static int cur_midi = -1, run = 0, gap = 0;
+          static bool counted = false;
+          static uint32_t onset_t[MAX_ONSETS];
+          static uint8_t onset_m[MAX_ONSETS];
+          static int onset_i = 0, onset_n = 0;
+          static uint32_t last_song = 0;
+          static bool sung = false;
+          static float last_note_hz = NAN;
+          static bool new_onset = false;
+          static int match_score = 0;
+
+          // The LG end-of-cycle song, as steps in semitones from each note to
+          // the next (repeated notes merged). Taken from Dryer_done.mp3:
+          // C#7 F#7 F7 D#7 C#7 A#6 B6 C#7 D#7 G#6 A#6 B6 A#6 C#7 F#7 F7 D#7 C#7
+          // F#7 G#7 F#7 F7 D#7 F7 F#7. Steps, not notes, so a model that plays
+          // it higher or lower still matches.
+          static const int8_t SONG[] = {5, -1, -2, -2, -3, 1, 2, 2, -7, 2, 1, -1, 3, 5, -1, -2, -2, 5, 2, -2, -1, -2, 2, 1};
+          constexpr int SONG_LEN = sizeof(SONG) / sizeof(SONG[0]);
+
+          // published once a second
+          static uint32_t last_pub = 0;
+          static float max_level = -120.0f, max_ton = 0.0f;
+          static std::string recent;
+          static bool recent_dirty = false;
+
+          if (!ready) {
+            for (int i = 0; i < N; i++) win[i] = 0.5f - 0.5f * cosf(2.0f * (float) M_PI * i / (N - 1));
+            for (int i = 0; i < N / 2; i++) {
+              cos_t[i] = cosf(2.0f * (float) M_PI * i / N);
+              sin_t[i] = -sinf(2.0f * (float) M_PI * i / N);
+            }
+            int bits = 0;
+            while ((1 << bits) < N) bits++;
+            for (int i = 0; i < N; i++) {
+              int r = 0;
+              for (int b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b);
+              bitrev[i] = r;
+            }
+            ready = true;
+          }
+
+          static const char *NAMES[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+          const uint32_t now = millis();
+
+          // ---- analyse every complete hop waiting in the ring buffer ----
+          for (;;) {
+            const uint32_t head = __atomic_load_n(&id(ring_head), __ATOMIC_ACQUIRE);
+            uint32_t tail = id(ring_tail);
+            if (head - tail < (uint32_t) HOP) break;
+
+            memmove(frame, frame + HOP, sizeof(float) * (N - HOP));
+            for (int i = 0; i < HOP; i++) frame[N - HOP + i] = id(ring_buf)[(tail + i) & (RB - 1)];
+            __atomic_store_n(&id(ring_tail), tail + HOP, __ATOMIC_RELEASE);
+            if (have < N) {
+              have += HOP;
+              if (have < N) continue;
+            }
+
+            // windowed, bit-reversed copy, then an in-place radix-2 FFT
+            for (int i = 0; i < N; i++) {
+              re[bitrev[i]] = frame[i] * win[i];
+              im[bitrev[i]] = 0.0f;
+            }
+            for (int len = 2; len <= N; len <<= 1) {
+              const int half = len >> 1, step = N / len;
+              for (int s = 0; s < N; s += len) {
+                for (int k = 0; k < half; k++) {
+                  const float wr = cos_t[k * step], wi = sin_t[k * step];
+                  const int a = s + k, b = a + half;
+                  const float tr = re[b] * wr - im[b] * wi;
+                  const float ti = re[b] * wi + im[b] * wr;
+                  re[b] = re[a] - tr;
+                  im[b] = im[a] - ti;
+                  re[a] += tr;
+                  im[a] += ti;
+                }
+              }
+            }
+
+            // power in the band, and the strongest bin
+            float fmin = id(min_freq).state, fmax = id(max_freq).state;
+            if (!(fmax > fmin + 50.0f)) { fmin = 600.0f; fmax = 5000.0f; }
+            int kmin = std::max(3, (int) (fmin * N / FS));
+            int kmax = std::min(N / 2 - 3, (int) (fmax * N / FS));
+            float band = 0.0f, peak = 0.0f;
+            int kp = kmin;
+            for (int k = kmin; k <= kmax; k++) {
+              const float p = re[k] * re[k] + im[k] * im[k];
+              re[k] = p;  // keep the power for the interpolation below
+              band += p;
+              if (p > peak) { peak = p; kp = k; }
+            }
+            float lobe = 0.0f;
+            for (int k = std::max(kmin, kp - 2); k <= std::min(kmax, kp + 2); k++) lobe += re[k];
+            const float tonality = band > 0.0f ? lobe / band : 0.0f;
+
+            // loudness: 0 dBFS is a full-scale sine in the band
+            const float full = 32768.0f * N / 4.0f;
+            const float level = band > 0.0f ? 10.0f * log10f(band / (full * full)) : -120.0f;
+
+            if (level > max_level) max_level = level;
+            if (tonality > max_ton) max_ton = tonality;
+
+            const bool tonal = tonality * 100.0f >= id(min_tonality).state && level >= id(min_level).state;
+
+            if (tonal) {
+              // refine the peak between bins (parabola through log power)
+              float d = 0.0f;
+              if (kp > kmin && kp < kmax && re[kp - 1] > 0.0f && re[kp + 1] > 0.0f) {
+                const float a = logf(re[kp - 1]), b = logf(re[kp]), c = logf(re[kp + 1]);
+                const float den = a - 2.0f * b + c;
+                if (den != 0.0f) d = 0.5f * (a - c) / den;
+                if (d > 0.5f) d = 0.5f;
+                if (d < -0.5f) d = -0.5f;
+              }
+              const float hz = (kp + d) * FS / N;
+              const int midi = (int) lroundf(69.0f + 12.0f * log2f(hz / 440.0f));
+              gap = 0;
+              if (midi == cur_midi) {
+                run++;
+              } else {
+                cur_midi = midi;
+                run = 1;
+                counted = false;
+              }
+              if (!counted && run >= MIN_NOTE_FRAMES) {
+                counted = true;
+                last_note_hz = hz;
+                onset_t[onset_i] = now;
+                onset_m[onset_i] = (uint8_t) std::max(0, std::min(127, midi));
+                onset_i = (onset_i + 1) % MAX_ONSETS;
+                if (onset_n < MAX_ONSETS) onset_n++;
+                new_onset = true;
+                char name[12];
+                snprintf(name, sizeof(name), "%s%d", NAMES[((midi % 12) + 12) % 12], midi / 12 - 1);
+                ESP_LOGD("dryer", "note %s %.0f Hz  tonality %.0f%%  level %.0f dBFS", name, hz, tonality * 100.0f,
+                         level);
+                if (!recent.empty()) recent += ' ';
+                recent += name;
+                if (recent.size() > 200) recent.erase(0, recent.find(' ', recent.size() - 200) + 1);
+                recent_dirty = true;
+                if (id(note_flash).state) id(flash_note).execute();
+              }
+            } else if (++gap >= GAP_FRAMES) {
+              cur_midi = -1;  // a repeated pitch after a pause is a new note
+              run = 0;
+              counted = false;
+            }
+          }
+
+          // ---- is this the song? ----
+          const uint32_t window_ms = (uint32_t) (id(window_s).state * 1000.0f);
+          int notes = 0;
+          uint64_t seen[2] = {0, 0};
+          for (int j = 0; j < onset_n; j++) {
+            const int idx = (onset_i - 1 - j + MAX_ONSETS) % MAX_ONSETS;
+            if (now - onset_t[idx] > window_ms) break;
+            notes++;
+            seen[onset_m[idx] >> 6] |= 1ULL << (onset_m[idx] & 63);
+          }
+          const int distinct = __builtin_popcountll(seen[0]) + __builtin_popcountll(seen[1]);
+
+          // How well do the recent notes follow the LG song? Local alignment
+          // (Smith-Waterman) of their steps against SONG: +2 for the same step,
+          // 0 for a step one semitone off, -1 for a wrong step or a skipped one.
+          // Playing the whole song cleanly scores 48.
+          if (new_onset) {
+            new_onset = false;
+            int steps[MAX_ONSETS];
+            int ns = 0, prev = -1;
+            for (int j = notes - 1; j >= 0; j--) {  // oldest to newest
+              const int m = onset_m[(onset_i - 1 - j + MAX_ONSETS) % MAX_ONSETS];
+              if (prev >= 0 && m != prev) steps[ns++] = m - prev;
+              prev = m;
+            }
+            int row[SONG_LEN + 1], diag, best = 0;
+            for (int k = 0; k <= SONG_LEN; k++) row[k] = 0;
+            for (int i = 0; i < ns; i++) {
+              diag = 0;  // row[k-1] from the previous i
+              for (int k = 1; k <= SONG_LEN; k++) {
+                const int up = row[k];
+                const int d = abs(steps[i] - SONG[k - 1]);
+                int v = diag + (d == 0 ? 2 : d == 1 ? 0 : -1);
+                v = std::max(v, up - 1);
+                v = std::max(v, row[k - 1] - 1);
+                v = std::max(v, 0);
+                diag = up;
+                row[k] = v;
+                if (v > best) best = v;
+              }
+            }
+            match_score = best;
+          }
+
+          const bool resting = sung && now - last_song < (uint32_t) (id(cooldown_min).state * 60000.0f);
+          const bool heard = id(match_lg).state
+                                 ? match_score >= (int) id(min_match).state
+                                 : notes >= (int) id(min_notes).state && distinct >= (int) id(min_distinct).state;
+          if (!resting && heard) {
+            ESP_LOGI("dryer", "song: %d notes, %d different pitches, match %d", notes, distinct, match_score);
+            sung = true;
+            last_song = now;
+            onset_n = 0;  // start fresh
+            match_score = 0;
+            id(song_heard).execute();
+          }
+
+          // ---- report once a second ----
+          if (now - last_pub >= 1000) {
+            last_pub = now;
+            id(s_level).publish_state(roundf(max_level));
+            id(s_tonality).publish_state(roundf(max_ton * 100.0f));
+            id(s_notes).publish_state(notes);
+            if (match_score != id(s_match).state) id(s_match).publish_state(match_score);
+            if (!std::isnan(last_note_hz) && last_note_hz != id(s_note_hz).state) id(s_note_hz).publish_state(roundf(last_note_hz));
+            if (recent_dirty) {
+              id(t_notes).publish_state(recent);
+              recent_dirty = false;
+            }
+            if (id(ring_drops) > 0) {
+              ESP_LOGW("dryer", "dropped %u audio samples (main loop busy)", (unsigned) id(ring_drops));
+              id(ring_drops) = 0;
+            }
+            max_level = -120.0f;
+            max_ton = 0.0f;
+          }
