@@ -125,8 +125,9 @@ The Atom only detects the song; Home Assistant sends the alerts. The Atom's own
 - Both call the script **Laundry done - notify people**
   (`script.laundry_done_notify`). For each of Adam, Katie and Maddie it sends an alert
   only when:
-  - their switch is on: `input_boolean.laundry_alerts_adam`, `_katie`, `_maddie`
-    (Settings > Devices & services > Helpers), and
+  - their switch is on: **Alert Adam**, **Alert Katie**, **Alert Maddie** on the Dryer
+    Listener device page (Settings > Devices & services > ESPHome), next to the loud
+    hours. If the Atom is offline, these count as on, so washer alerts still go out, and
   - they are not clearly away: their person entity is `home`, `unknown` or
     `unavailable`. `not_home` or another zone skips them, so a phone with location
     off still gets the alert.

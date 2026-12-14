@@ -28,7 +28,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: adam.dryer-listener
-    version: "1.1.0"
+    version: "1.2.0"
   on_boot:
     priority: -100
     then:
@@ -314,6 +314,33 @@ datetime:
     initial_value: "22:00:00"
 
 switch:
+  # Who gets laundry alerts. The Atom only stores these; the Home Assistant script
+  # "Laundry done - notify people" reads them (for the washer too). Each person is
+  # also skipped when Home Assistant shows them clearly away from home.
+  - platform: template
+    id: alert_adam
+    name: Alert Adam
+    icon: mdi:account-alert
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+  - platform: template
+    id: alert_katie
+    name: Alert Katie
+    icon: mdi:account-alert
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+  - platform: template
+    id: alert_maddie
+    name: Alert Maddie
+    icon: mdi:account-alert
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
   - platform: template
     id: notify_enabled
     name: Phone notifications
