@@ -113,6 +113,22 @@ detected song.
 
 All settings are kept across restarts.
 
+## 6. Loud phone alert (Home Assistant automation)
+
+The phone alert is sent by the Home Assistant automation **Dryer done - phone alert**,
+not by the Atom, so the Atom's own **Phone notifications** switch is turned off.
+
+- When **Dryer song detected** turns on, the automation sends a critical alert to the
+  iPhone at full volume, with the dryer's own tune as the sound. A critical alert plays
+  even when the phone is on silent or Do Not Disturb; the Home Assistant app asks once
+  for permission to send them.
+- It sends the loud alert only between **Loud alerts from** and **Loud alerts until**
+  (8:00 and 22:00 at first). Outside those hours it sends a normal notification. Change
+  both times on the Dryer Listener device page (Settings > Devices & services > ESPHome).
+  The Atom stores them, and they survive restarts.
+- The sound file is `sounds/dryer_done.caf`, made from the recording. Copy it to the
+  iPhone in the Files app: On My iPhone > Home Assistant > Sounds.
+
 ## Testing done
 - The config validates with ESPHome 2026.11.3 with no warnings.
 - The analysis code (the `interval` lambda) was compiled with g++ in a desktop harness and

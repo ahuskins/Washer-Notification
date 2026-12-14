@@ -28,7 +28,7 @@ esphome:
   name_add_mac_suffix: false
   project:
     name: adam.dryer-listener
-    version: "1.0.0"
+    version: "1.1.0"
   on_boot:
     priority: -100
     then:
@@ -288,6 +288,30 @@ number:
     min_value: 0
     max_value: 60
     step: 1
+
+# Hours when Home Assistant sends the loud (critical) alert. Outside them it
+# sends a normal notification. The Atom only stores these two times; the Home
+# Assistant automation "Dryer done - phone alert" reads them.
+datetime:
+  - platform: template
+    id: loud_from
+    name: Loud alerts from
+    icon: mdi:volume-high
+    type: time
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "08:00:00"
+
+  - platform: template
+    id: loud_until
+    name: Loud alerts until
+    icon: mdi:volume-off
+    type: time
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "22:00:00"
 
 switch:
   - platform: template
