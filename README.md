@@ -34,11 +34,13 @@ Tuning).
 Turn off **Only the LG song** to go back to "any melody": then **Notes needed** (8) and
 **Different pitches needed** (4) within **Song window** (12 s) decide instead.
 
-## 1. Add the key to ESPHome secrets
-In Home Assistant open **ESPHome Device Builder → Secrets** (top right) and add:
+## 1. Add the secrets
+The firmware joins the **SKInet-IoT** Wi-Fi network by itself. Put these two lines in
+`secrets.yaml` next to `dryer-listener.yaml` (or in **ESPHome Device Builder → Secrets**):
 
 ```yaml
 dryer_listener_api_key: "<the key Claude gave you in chat>"
+skinet_iot_password: "<the SKInet-IoT Wi-Fi password>"
 ```
 
 The key is not in this repo, because secrets never go here. To make your own key instead,
@@ -50,20 +52,23 @@ use any 32 random bytes in base64 (ESPHome's docs page for the API has a generat
 3. **Validate**: it should say the configuration is valid.
 
 ## 3. Flash the Atom Echo (USB, first time)
-The two Atom Echos (Echo 9f6724 Kitchen, Echo Living Room) are offline in Home Assistant.
-They currently run voice-assistant firmware with a different key, so flash the first time
-over USB:
+It was first flashed from a Mac with the ESPHome command line, in the project folder
+(`~/Projects/Washer-Notification`), with the Atom on USB:
 
-1. In the Device Builder: **⋮ → Install → Manual download → Factory format** and wait for
-   the build. The first build takes a few minutes.
-2. In Chrome or Edge on a computer, open `https://web.esphome.io`, plug the Atom in with
-   USB-C, **Connect**, choose the port, **Install**, and pick the downloaded `.bin`.
-3. When it finishes, the same page offers **Configure Wi-Fi** (Improv). Pick your network.
-   If you skip that, the Atom makes a hotspot called **Dryer Listener**. Join it from your
-   phone and choose your Wi-Fi there.
+```bash
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python esphome==2026.11.3
+.venv/bin/esphome compile dryer-listener.yaml
+# Erase first: a Wi-Fi network saved on the device replaces SKInet-IoT from the config.
+.venv/bin/python -m esptool --port /dev/cu.usbserial-XXXX erase_flash
+.venv/bin/esphome upload dryer-listener.yaml --device /dev/cu.usbserial-XXXX
+```
 
-This replaces the voice-assistant firmware on that Atom. Later changes can go over Wi-Fi
-with **Install → Wirelessly**.
+Find the port with `ls /dev/cu.usbserial-*`. The erase also resets the settings you can
+tune back to their defaults. After that, changes can go over Wi-Fi:
+`.venv/bin/esphome run dryer-listener.yaml --device dryer-listener.local`.
+
+The ESPHome Device Builder in Home Assistant works too (**⋮ → Install**). Flashing over USB
+replaces whatever firmware the Atom had.
 
 ## 4. Add it to Home Assistant
 1. **Settings → Devices & services**: Home Assistant should show **Dryer Listener** as

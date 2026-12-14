@@ -63,11 +63,15 @@ ota:
   - platform: esphome
     encryption:
 
-# No Wi-Fi network is written here on purpose. The first time, give the Atom
-# your Wi-Fi from the ESPHome web flasher (Improv over USB), or join its
-# "Dryer Listener" hotspot and pick your network. It remembers it after that,
-# including across later over-the-air updates.
+# Joins SKInet-IoT on its own. The password comes from secrets.yaml, which
+# stays on the build computer and is never committed.
+# A network saved on the device (from the hotspot below or Improv) takes the
+# place of this one, so erase the flash when you first flash this firmware.
+# If SKInet-IoT can't be reached for a minute, it opens a "Dryer Listener"
+# hotspot as a fallback.
 wifi:
+  ssid: SKInet-IoT
+  password: !secret skinet_iot_password
   ap:
     ssid: "Dryer Listener"
 
