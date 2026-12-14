@@ -126,8 +126,11 @@ not by the Atom, so the Atom's own **Phone notifications** switch is turned off.
   (8:00 and 22:00 at first). Outside those hours it sends a normal notification. Change
   both times on the Dryer Listener device page (Settings > Devices & services > ESPHome).
   The Atom stores them, and they survive restarts.
-- The sound file is `sounds/dryer_done.caf`, made from the recording. Copy it to the
-  iPhone in the Files app: On My iPhone > Home Assistant > Sounds.
+- The sound file is `sounds/dryer_done.caf`, made from the recording (kept out of git).
+  To put it on the iPhone: copy it to the phone, then in the Home Assistant app use
+  Settings > Companion App > Notifications > Sounds to import it. The app converts it
+  and names it `dryer_done.wav`, which is the name the automation uses. A folder made
+  by hand in the Files app is not read by the app.
 
 ## Testing done
 - The config validates with ESPHome 2026.11.3 with no warnings.
