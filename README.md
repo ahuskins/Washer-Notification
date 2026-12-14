@@ -113,24 +113,37 @@ detected song.
 
 All settings are kept across restarts.
 
-## 6. Loud phone alert (Home Assistant automation)
+## 6. Phone alerts (Home Assistant)
 
-The phone alert is sent by the Home Assistant automation **Dryer done - phone alert**,
-not by the Atom, so the Atom's own **Phone notifications** switch is turned off.
+The Atom only detects the song; Home Assistant sends the alerts. The Atom's own
+**Phone notifications** switch is off.
 
-- When **Dryer song detected** turns on, the automation sends a critical alert to the
-  iPhone at full volume, with the dryer's own tune as the sound. A critical alert plays
-  even when the phone is on silent or Do Not Disturb; the Home Assistant app asks once
-  for permission to send them.
-- It sends the loud alert only between **Loud alerts from** and **Loud alerts until**
-  (8:00 and 22:00 at first). Outside those hours it sends a normal notification. Change
-  both times on the Dryer Listener device page (Settings > Devices & services > ESPHome).
-  The Atom stores them, and they survive restarts.
-- The sound file is `sounds/dryer_done.caf`, made from the recording (kept out of git).
-  To put it on the iPhone: copy it to the phone, then in the Home Assistant app use
-  Settings > Companion App > Notifications > Sounds to import it. The app converts it
-  and names it `dryer_done.wav`, which is the name the automation uses. A folder made
-  by hand in the Files app is not read by the app.
+- **Dryer:** the automation **Dryer done - phone alert** runs when **Dryer song
+  detected** turns on. **Washer:** **Laundry - Washer done** (Aqara vibration sensor).
+  The old vibration automation **Laundry - Dryer done** still tracks the dryer running
+  but no longer sends a phone alert.
+- Both call the script **Laundry done - notify people**
+  (`script.laundry_done_notify`). For each of Adam, Katie and Maddie it sends an alert
+  only when:
+  - their switch is on: `input_boolean.laundry_alerts_adam`, `_katie`, `_maddie`
+    (Settings > Devices & services > Helpers), and
+  - they are not clearly away: their person entity is `home`, `unknown` or
+    `unavailable`. `not_home` or another zone skips them, so a phone with location
+    off still gets the alert.
+- Between the Atom's **Loud alerts from** and **Loud alerts until** times (8:00 and
+  22:00 at first, set on the Dryer Listener device page) the alert is a critical one at
+  full volume, which plays even on silent or Do Not Disturb. Outside those hours it is
+  a normal notification.
+- The loud alert's sound is `sounds/laundry_attention.caf`: an original two-tone alert
+  followed by the Jarvis voice (the Home Assistant ElevenLabs voice) saying "Pardon the
+  interruption. The laundry needs your attention." (`sounds/` is kept out of git.)
+  iOS plays one sound per notification, and Apple's own critical sound can't be copied
+  into a custom file.
+- To put a sound on an iPhone: copy the .caf to the phone, then in the Home Assistant
+  app use Settings > Companion App > Notifications > Sounds to import it. The app
+  converts it and names it `.wav` (`laundry_attention.wav`), which is the name the
+  automations use. A folder made by hand in the Files app is not read by the app.
+  Each phone needs the import; without it the phone plays the default sound.
 
 ## Testing done
 - The config validates with ESPHome 2026.11.3 with no warnings.
