@@ -18,8 +18,10 @@ of the microphone (600–5000 Hz) and asks:
    note. A note counts once it lasts about 64 ms.
 3. **Song:** the steps between the recent notes (in semitones) are compared with the LG
    song's steps. Each step that matches scores 2, a step one semitone off scores 0, and a
-   wrong or missing step costs 1 (Smith-Waterman alignment). The whole song played cleanly
-   scores 48. **26** counts as the song, which it reaches about 5 seconds in (14–15 notes).
+   wrong or missing step costs 1 (Smith-Waterman alignment). When the microphone misses a
+   note, two song steps arrive as one (C#7 F#7 F7 heard as C#7 F7); a heard step that
+   equals 2 or 3 song steps in a row scores 1 per song step it covers. The whole song
+   played cleanly scores 48. **20** counts as the song (since firmware 1.3.0; it was 26).
 
 The LG song was measured from a recording of the dryer (`Dryer_done.mp3`, 10 s). Its notes
 are C#7 F#7 F7 D#7 C#7 A#6 B6 C#7 D#7 G#6 A#6 B6 A#6 C#7 C#7 F#7 F7 D#7 C#7 F#7 F#7 G#7 F#7
@@ -92,7 +94,7 @@ Open the device page and watch these while the dryer finishes:
 | Tonality (%) | Near 100 for a buzzer note, low for drum noise. |
 | Recent notes | The notes it heard, e.g. `C7 D7 E7 …`. |
 | Notes in window | Notes counted in the last 12 s. |
-| Song match | How well the recent notes follow the LG song (26 = detected, 48 = perfect). |
+| Song match | How well the recent notes follow the LG song (20 = detected, 48 = perfect). |
 
 The ESPHome **Logs** window also prints a line for every note. The blue LED flashes on each
 note it counts (turn off with **Flash LED on each note**). It flashes green 5 times on a
@@ -101,8 +103,9 @@ detected song.
 - **Song not detected and few notes listed:** lower **Loudness needed** (e.g. to a few dB
   below the song's Sound level) or **Tonality needed** (e.g. 40%).
 - **Song not detected but notes listed:** check the highest **Song match** it reached and
-  set **Song match needed** a few points below it (not under about 22: random tunes reached
-  21 in testing). If Recent notes looks different from the notes above, your model plays
+  set **Song match needed** a few points below it (not under about 16: random notes from
+  the whole range scored at most 15 in testing; random notes using only the song's own
+  pitches reached 20 in 2% of tries). If Recent notes looks different from the notes above, your model plays
   another tune: turn off **Only the LG song** and use the any-melody settings.
 - **False alarms:** raise **Song match needed** (up to about 40). If the washer plays the
   same song, turn off **Phone notifications** and make a Home Assistant automation that
@@ -161,5 +164,7 @@ The Atom only detects the song; Home Assistant sends the alerts. The Atom's own
   it compiled with no warnings (RAM 48%, flash 51%). The recording was played from the
   Mac's speaker next to the Atom: the microphone heard the notes at 94–99% tonality
   around -30 to -40 dBFS, and the song was detected after 15 notes ("match 26").
-- **Not done yet:** a real dryer in the laundry room, and the phone notification end to
-  end (needs the Atom on Wi-Fi and added to Home Assistant).
+- **Real dryer (firmware 1.2.0, threshold 26):** it often misses a note or two (F#7 and
+  D#7 most often), which cost points. One song scored 25 and was missed. Another was cut
+  off after about 8 seconds, scored 12 and was missed. With the 1.3.0 missed-note scoring
+  those two score 34 and 22, the cleanly heard song scores 28, and the whole song 48.
