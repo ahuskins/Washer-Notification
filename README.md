@@ -119,8 +119,9 @@ All settings are kept across restarts.
   - **Not detected:** dryer noise alone, a wobbling fan whine, a 4-note chime, six identical
     beeps, and a made-up 12-note melody (scores 0–9). 1,000 random 25-note melodies in the
     same pitch range scored at most 21.
-- **Not done:** an ESP32 build (the build machine could not reach the PlatformIO registry),
-  and a test through the Atom's own microphone in the laundry room. The first build in the
-  Device Builder is the first real compile. The recording came from a phone, and the
-  Atom's microphone and the room will sound different, so check Song match on the first
-  real cycle.
+- **On the real Atom Echo** (built with ESPHome 2026.11.3 on a Mac, flashed over USB):
+  it compiled with no warnings (RAM 48%, flash 51%). The recording was played from the
+  Mac's speaker next to the Atom: the microphone heard the notes at 94–99% tonality
+  around -30 to -40 dBFS, and the song was detected after 15 notes ("match 26").
+- **Not done yet:** a real dryer in the laundry room, and the phone notification end to
+  end (needs the Atom on Wi-Fi and added to Home Assistant).
