@@ -63,14 +63,14 @@ ota:
   - platform: esphome
     encryption:
 
-# Joins SKInet-IoT on its own. The password comes from secrets.yaml, which
+# Joins SKInet_IoT on its own. The password comes from secrets.yaml, which
 # stays on the build computer and is never committed.
 # A network saved on the device (from the hotspot below or Improv) takes the
 # place of this one, so erase the flash when you first flash this firmware.
-# If SKInet-IoT can't be reached for a minute, it opens a "Dryer Listener"
+# If SKInet_IoT can't be reached for a minute, it opens a "Dryer Listener"
 # hotspot as a fallback.
 wifi:
-  ssid: SKInet-IoT
+  ssid: SKInet_IoT
   password: !secret skinet_iot_password
   ap:
     ssid: "Dryer Listener"

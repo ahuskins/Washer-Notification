@@ -35,12 +35,12 @@ Turn off **Only the LG song** to go back to "any melody": then **Notes needed** 
 **Different pitches needed** (4) within **Song window** (12 s) decide instead.
 
 ## 1. Add the secrets
-The firmware joins the **SKInet-IoT** Wi-Fi network by itself. Put these two lines in
+The firmware joins the **SKInet_IoT** Wi-Fi network by itself. Put these two lines in
 `secrets.yaml` next to `dryer-listener.yaml` (or in **ESPHome Device Builder → Secrets**):
 
 ```yaml
 dryer_listener_api_key: "<the key Claude gave you in chat>"
-skinet_iot_password: "<the SKInet-IoT Wi-Fi password>"
+skinet_iot_password: "<the SKInet_IoT Wi-Fi password>"
 ```
 
 The key is not in this repo, because secrets never go here. To make your own key instead,
@@ -58,7 +58,7 @@ It was first flashed from a Mac with the ESPHome command line, in the project fo
 ```bash
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python esphome==2026.11.3
 .venv/bin/esphome compile dryer-listener.yaml
-# Erase first: a Wi-Fi network saved on the device replaces SKInet-IoT from the config.
+# Erase first: a Wi-Fi network saved on the device replaces SKInet_IoT from the config.
 .venv/bin/python -m esptool --port /dev/cu.usbserial-XXXX erase_flash
 .venv/bin/esphome upload dryer-listener.yaml --device /dev/cu.usbserial-XXXX
 ```
